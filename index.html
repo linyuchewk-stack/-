@@ -79,7 +79,7 @@
     margin-bottom: 8px;
   }
   .stat { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
-  #next { display: block; margin: 0 auto; background: #0b0c1a; border-radius: 6px; }
+  #next, #hold { display: block; margin: 0 auto; background: #0b0c1a; border-radius: 6px; }
   .controls-help {
     font-size: 12px;
     line-height: 1.9;
@@ -165,6 +165,10 @@
 
     <div class="side">
       <div class="panel">
+        <h2>暂存 (C)</h2>
+        <canvas id="hold" width="112" height="112"></canvas>
+      </div>
+      <div class="panel">
         <h2>下一个</h2>
         <canvas id="next" width="112" height="112"></canvas>
       </div>
@@ -185,6 +189,7 @@
         <div><b>↑ / X</b> 旋转</div>
         <div><b>↓</b> 软降</div>
         <div><b>空格</b> 硬降</div>
+        <div><b>C</b> 暂存方块</div>
         <div><b>P</b> 暂停 · <b>R</b> 重开</div>
       </div>
     </div>
@@ -192,6 +197,7 @@
 
   <div class="touch" id="touch">
     <div class="row">
+      <button data-act="hold">暂存</button>
       <button data-act="rotate">⟳</button>
       <button data-act="pause">⏸</button>
     </div>
@@ -219,6 +225,8 @@
   const ctx = board.getContext("2d");
   const nextCanvas = document.getElementById("next");
   const nctx = nextCanvas.getContext("2d");
+  const holdCanvas = document.getElementById("hold");
+  const hctx = holdCanvas.getContext("2d");
 
   const scoreEl = document.getElementById("score");
   const levelEl = document.getElementById("level");
@@ -259,6 +267,7 @@
 
   // ---- 游戏状态 ----
   let grid, current, nextPiece, score, level, lines, dropInterval, dropTimer;
+  let holdType, canHold;
   let state = "idle"; // idle | playing | paused | over
   let rafId = null;
   let lastTime = 0;
@@ -396,11 +405,36 @@
     draw();
   }
 
+  function holdCurrent() {
+    if (state !== "playing" || !canHold) return;
+    if (holdType === null) {
+      // 首次暂存：存入当前方块，换出下一个
+      holdType = current.type;
+      current = nextPiece;
+      nextPiece = spawnPiece(nextType());
+      drawNext();
+    } else {
+      // 与已暂存方块交换（重置为初始朝向与位置）
+      const swap = holdType;
+      holdType = current.type;
+      current = spawnPiece(swap);
+    }
+    canHold = false; // 每个方块落定前只能暂存一次
+    drawHold();
+    if (collides(current, 0, 0)) {
+      gameOver();
+      return;
+    }
+    dropTimer = 0;
+    draw();
+  }
+
   function lockPiece() {
     merge(current);
     clearLines();
     current = nextPiece;
     nextPiece = spawnPiece(nextType());
+    canHold = true; // 新方块出现，允许再次暂存
     if (collides(current, 0, 0)) {
       gameOver();
       return;
@@ -420,11 +454,14 @@
     dropTimer = 0;
     current = spawnPiece(nextType());
     nextPiece = spawnPiece(nextType());
+    holdType = null;
+    canHold = true;
     updateStats();
     hideOverlay();
     state = "playing";
     lastTime = performance.now();
     drawNext();
+    drawHold();
     draw();
     if (rafId) cancelAnimationFrame(rafId);
     rafId = requestAnimationFrame(loop);
@@ -541,10 +578,11 @@
     return gy;
   }
 
-  function drawNext() {
-    nctx.clearRect(0, 0, nextCanvas.width, nextCanvas.height);
-    if (!nextPiece) return;
-    const m = nextPiece.matrix;
+  // 在预览小画布上居中绘制一种方块；type 为空则清空；dim 时半透明
+  function drawPreview(context, canvas, type, dim) {
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    if (!type) return;
+    const m = buildMatrix(type);
     const cell = 24;
     // 计算方块实际包围盒以居中
     let minX = 99, maxX = -1, minY = 99, maxY = -1;
@@ -556,15 +594,26 @@
         }
     const w = (maxX - minX + 1) * cell;
     const h = (maxY - minY + 1) * cell;
-    const offX = (nextCanvas.width - w) / 2 - minX * cell;
-    const offY = (nextCanvas.height - h) / 2 - minY * cell;
+    const offX = (canvas.width - w) / 2 - minX * cell;
+    const offY = (canvas.height - h) / 2 - minY * cell;
+    context.globalAlpha = dim ? 0.35 : 1;
     for (let y = 0; y < m.length; y++)
       for (let x = 0; x < m.length; x++)
         if (m[y][x]) {
           const px = (offX + x * cell) / cell;
           const py = (offY + y * cell) / cell;
-          drawCell(nctx, px, py, SHAPES[nextPiece.type].color, cell);
+          drawCell(context, px, py, SHAPES[type].color, cell);
         }
+    context.globalAlpha = 1;
+  }
+
+  function drawNext() {
+    drawPreview(nctx, nextCanvas, nextPiece ? nextPiece.type : null, false);
+  }
+
+  function drawHold() {
+    // 已用过暂存时置灰，提示本回合不能再暂存
+    drawPreview(hctx, holdCanvas, holdType || null, !canHold);
   }
 
   // ---- 覆盖层 ----
@@ -594,6 +643,7 @@
         if (state === "idle" || state === "over") startGame();
         else hardDrop();
         break;
+      case "c": case "C": holdCurrent(); break;
       case "p": case "P": togglePause(); break;
       case "r": case "R": startGame(); break;
     }
@@ -612,6 +662,7 @@
         if (state === "idle" || state === "over") startGame();
         else hardDrop();
         break;
+      case "hold": holdCurrent(); break;
       case "pause": togglePause(); break;
     }
   });
