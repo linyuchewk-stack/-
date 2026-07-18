@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>俄罗斯方块 Tetris</title>
+<style>
+  :root {
+    --bg: #0f1020;
+    --panel: #1a1c34;
+    --panel-border: #2c2f52;
+    --text: #e6e8ff;
+    --muted: #9aa0d0;
+    --accent: #6c7bff;
+    --grid: #23263f;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    background: radial-gradient(circle at 50% 0%, #1b1d3a 0%, var(--bg) 60%);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    -webkit-user-select: none;
+    user-select: none;
+    touch-action: manipulation;
+  }
+  body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100%;
+    padding: 16px;
+    gap: 14px;
+  }
+  h1 {
+    font-size: clamp(20px, 5vw, 30px);
+    font-weight: 700;
+    letter-spacing: 2px;
+    background: linear-gradient(90deg, #6c7bff, #b06cff, #6cc7ff);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .game {
+    display: flex;
+    gap: 16px;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .board-wrap {
+    position: relative;
+    border-radius: 12px;
+    padding: 8px;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    box-shadow: 0 12px 40px rgba(0,0,0,0.45);
+  }
+  canvas { display: block; border-radius: 6px; background: #0b0c1a; }
+  .side {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 128px;
+  }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 12px;
+    padding: 12px 14px;
+  }
+  .panel h2 {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    margin-bottom: 8px;
+  }
+  .stat { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #next { display: block; margin: 0 auto; background: #0b0c1a; border-radius: 6px; }
+  .controls-help {
+    font-size: 12px;
+    line-height: 1.9;
+    color: var(--muted);
+  }
+  .controls-help b { color: var(--text); font-weight: 600; }
+
+  /* Overlay */
+  .overlay {
+    position: absolute;
+    inset: 8px;
+    border-radius: 6px;
+    background: rgba(8, 9, 20, 0.86);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    text-align: center;
+    padding: 20px;
+    backdrop-filter: blur(2px);
+  }
+  .overlay.hidden { display: none; }
+  .overlay .title { font-size: 26px; font-weight: 700; }
+  .overlay .sub { font-size: 14px; color: var(--muted); }
+  .btn {
+    cursor: pointer;
+    border: none;
+    border-radius: 10px;
+    padding: 12px 22px;
+    font-size: 15px;
+    font-weight: 600;
+    color: #fff;
+    background: linear-gradient(90deg, var(--accent), #a06cff);
+    box-shadow: 0 6px 18px rgba(108,123,255,0.45);
+    transition: transform 0.08s ease, filter 0.15s ease;
+  }
+  .btn:hover { filter: brightness(1.08); }
+  .btn:active { transform: scale(0.96); }
+  .btn.secondary {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    box-shadow: none;
+  }
+
+  /* Touch controls */
+  .touch {
+    display: none;
+    gap: 10px;
+    margin-top: 4px;
+    width: 100%;
+    max-width: 340px;
+  }
+  .touch .row { display: flex; gap: 10px; width: 100%; }
+  .touch button {
+    flex: 1;
+    padding: 16px 0;
+    font-size: 20px;
+    border-radius: 12px;
+    border: 1px solid var(--panel-border);
+    background: var(--panel);
+    color: var(--text);
+    cursor: pointer;
+  }
+  .touch button:active { background: var(--accent); }
+  @media (hover: none) and (pointer: coarse) {
+    .touch { display: flex; flex-direction: column; align-items: center; }
+    .controls-help { display: none; }
+  }
+</style>
+</head>
+<body>
+  <h1>俄罗斯方块</h1>
+  <div class="game">
+    <div class="board-wrap">
+      <canvas id="board"></canvas>
+      <div id="overlay" class="overlay">
+        <div class="title" id="overlayTitle">俄罗斯方块</div>
+        <div class="sub" id="overlaySub">按开始或空格键开始游戏</div>
+        <button class="btn" id="startBtn">开始游戏</button>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="panel">
+        <h2>下一个</h2>
+        <canvas id="next" width="112" height="112"></canvas>
+      </div>
+      <div class="panel">
+        <h2>分数</h2>
+        <div class="stat" id="score">0</div>
+      </div>
+      <div class="panel">
+        <h2>等级</h2>
+        <div class="stat" id="level">1</div>
+      </div>
+      <div class="panel">
+        <h2>消行</h2>
+        <div class="stat" id="lines">0</div>
+      </div>
+      <div class="panel controls-help">
+        <div><b>← →</b> 移动</div>
+        <div><b>↑ / X</b> 旋转</div>
+        <div><b>↓</b> 软降</div>
+        <div><b>空格</b> 硬降</div>
+        <div><b>P</b> 暂停 · <b>R</b> 重开</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="touch" id="touch">
+    <div class="row">
+      <button data-act="rotate">⟳</button>
+      <button data-act="pause">⏸</button>
+    </div>
+    <div class="row">
+      <button data-act="left">←</button>
+      <button data-act="down">↓</button>
+      <button data-act="right">→</button>
+    </div>
+    <div class="row">
+      <button data-act="drop">⤓ 硬降</button>
+    </div>
+  </div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---- 配置 ----
+  const COLS = 10;
+  const ROWS = 20;
+  const HIDDEN = 0; // no hidden rows; spawn checks handle top-out
+  let CELL = 30;    // 动态计算
+
+  const board = document.getElementById("board");
+  const ctx = board.getContext("2d");
+  const nextCanvas = document.getElementById("next");
+  const nctx = nextCanvas.getContext("2d");
+
+  const scoreEl = document.getElementById("score");
+  const levelEl = document.getElementById("level");
+  const linesEl = document.getElementById("lines");
+  const overlay = document.getElementById("overlay");
+  const overlayTitle = document.getElementById("overlayTitle");
+  const overlaySub = document.getElementById("overlaySub");
+  const startBtn = document.getElementById("startBtn");
+
+  // ---- 方块定义（每种方块的旋转态由矩阵旋转生成）----
+  const SHAPES = {
+    I: { color: "#4cc9f0", cells: [[0,1],[1,1],[2,1],[3,1]], size: 4 },
+    O: { color: "#ffd166", cells: [[1,0],[2,0],[1,1],[2,1]], size: 4 },
+    T: { color: "#b06cff", cells: [[1,0],[0,1],[1,1],[2,1]], size: 3 },
+    S: { color: "#06d6a0", cells: [[1,0],[2,0],[0,1],[1,1]], size: 3 },
+    Z: { color: "#ef476f", cells: [[0,0],[1,0],[1,1],[2,1]], size: 3 },
+    J: { color: "#4361ee", cells: [[0,0],[0,1],[1,1],[2,1]], size: 3 },
+    L: { color: "#f78c26", cells: [[2,0],[0,1],[1,1],[2,1]], size: 3 },
+  };
+  const TYPES = Object.keys(SHAPES);
+
+  // 将一种方块转成 size×size 的矩阵（用于旋转）
+  function buildMatrix(type) {
+    const s = SHAPES[type];
+    const m = Array.from({ length: s.size }, () => Array(s.size).fill(null));
+    for (const [x, y] of s.cells) m[y][x] = type;
+    return m;
+  }
+
+  function rotateCW(matrix) {
+    const n = matrix.length;
+    const res = Array.from({ length: n }, () => Array(n).fill(null));
+    for (let y = 0; y < n; y++)
+      for (let x = 0; x < n; x++)
+        res[x][n - 1 - y] = matrix[y][x];
+    return res;
+  }
+
+  // ---- 游戏状态 ----
+  let grid, current, nextPiece, score, level, lines, dropInterval, dropTimer;
+  let state = "idle"; // idle | playing | paused | over
+  let rafId = null;
+  let lastTime = 0;
+
+  function emptyGrid() {
+    return Array.from({ length: ROWS }, () => Array(COLS).fill(null));
+  }
+
+  // 7-bag 随机器，保证出块均衡
+  let bag = [];
+  function nextType() {
+    if (bag.length === 0) {
+      bag = TYPES.slice();
+      for (let i = bag.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [bag[i], bag[j]] = [bag[j], bag[i]];
+      }
+    }
+    return bag.pop();
+  }
+
+  function spawnPiece(type) {
+    const matrix = buildMatrix(type);
+    const size = matrix.length;
+    return {
+      type,
+      matrix,
+      x: Math.floor((COLS - size) / 2),
+      y: type === "I" ? -1 : 0,
+    };
+  }
+
+  function collides(piece, offX, offY, matrix) {
+    const m = matrix || piece.matrix;
+    for (let y = 0; y < m.length; y++) {
+      for (let x = 0; x < m.length; x++) {
+        if (!m[y][x]) continue;
+        const nx = piece.x + x + offX;
+        const ny = piece.y + y + offY;
+        if (nx < 0 || nx >= COLS || ny >= ROWS) return true;
+        if (ny >= 0 && grid[ny][nx]) return true;
+      }
+    }
+    return false;
+  }
+
+  function merge(piece) {
+    const m = piece.matrix;
+    for (let y = 0; y < m.length; y++) {
+      for (let x = 0; x < m.length; x++) {
+        if (!m[y][x]) continue;
+        const ny = piece.y + y;
+        const nx = piece.x + x;
+        if (ny >= 0) grid[ny][nx] = m[y][x];
+      }
+    }
+  }
+
+  function clearLines() {
+    let cleared = 0;
+    for (let y = ROWS - 1; y >= 0; y--) {
+      if (grid[y].every(cell => cell)) {
+        grid.splice(y, 1);
+        grid.unshift(Array(COLS).fill(null));
+        cleared++;
+        y++; // 重新检查当前行
+      }
+    }
+    if (cleared > 0) {
+      const points = [0, 100, 300, 500, 800][cleared] * level;
+      score += points;
+      lines += cleared;
+      const newLevel = Math.floor(lines / 10) + 1;
+      if (newLevel !== level) {
+        level = newLevel;
+        dropInterval = Math.max(80, 1000 - (level - 1) * 90);
+      }
+      updateStats();
+    }
+  }
+
+  function updateStats() {
+    scoreEl.textContent = score;
+    levelEl.textContent = level;
+    linesEl.textContent = lines;
+  }
+
+  // ---- 操作 ----
+  function move(dir) {
+    if (state !== "playing") return;
+    if (!collides(current, dir, 0)) {
+      current.x += dir;
+      draw();
+    }
+  }
+
+  function rotate() {
+    if (state !== "playing") return;
+    const rotated = rotateCW(current.matrix);
+    // 简单墙踢：尝试若干水平偏移
+    const kicks = [0, -1, 1, -2, 2];
+    for (const k of kicks) {
+      if (!collides(current, k, 0, rotated)) {
+        current.matrix = rotated;
+        current.x += k;
+        draw();
+        return;
+      }
+    }
+  }
+
+  function softDrop() {
+    if (state !== "playing") return;
+    if (!collides(current, 0, 1)) {
+      current.y++;
+      score += 1;
+      updateStats();
+    } else {
+      lockPiece();
+    }
+    dropTimer = 0;
+    draw();
+  }
+
+  function hardDrop() {
+    if (state !== "playing") return;
+    let dist = 0;
+    while (!collides(current, 0, 1)) {
+      current.y++;
+      dist++;
+    }
+    score += dist * 2;
+    updateStats();
+    lockPiece();
+    draw();
+  }
+
+  function lockPiece() {
+    merge(current);
+    clearLines();
+    current = nextPiece;
+    nextPiece = spawnPiece(nextType());
+    if (collides(current, 0, 0)) {
+      gameOver();
+      return;
+    }
+    dropTimer = 0;
+    drawNext();
+  }
+
+  // ---- 游戏流程 ----
+  function startGame() {
+    grid = emptyGrid();
+    bag = [];
+    score = 0;
+    level = 1;
+    lines = 0;
+    dropInterval = 1000;
+    dropTimer = 0;
+    current = spawnPiece(nextType());
+    nextPiece = spawnPiece(nextType());
+    updateStats();
+    hideOverlay();
+    state = "playing";
+    lastTime = performance.now();
+    drawNext();
+    draw();
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function togglePause() {
+    if (state === "playing") {
+      state = "paused";
+      showOverlay("已暂停", "按 P 或点击继续", "继续");
+    } else if (state === "paused") {
+      hideOverlay();
+      state = "playing";
+      lastTime = performance.now();
+      rafId = requestAnimationFrame(loop);
+    }
+  }
+
+  function gameOver() {
+    state = "over";
+    showOverlay("游戏结束", "得分 " + score + " · 按 R 或点击重开", "再来一局");
+  }
+
+  function loop(time) {
+    if (state !== "playing") return;
+    const delta = time - lastTime;
+    lastTime = time;
+    dropTimer += delta;
+    if (dropTimer >= dropInterval) {
+      dropTimer = 0;
+      if (!collides(current, 0, 1)) {
+        current.y++;
+      } else {
+        lockPiece();
+      }
+      draw();
+    }
+    rafId = requestAnimationFrame(loop);
+  }
+
+  // ---- 绘制 ----
+  function resize() {
+    // 根据视口高度自适应格子大小
+    const maxH = Math.min(window.innerHeight - 220, 620);
+    const maxW = Math.min(window.innerWidth - 180, 360);
+    CELL = Math.max(16, Math.floor(Math.min(maxH / ROWS, maxW / COLS)));
+    board.width = COLS * CELL;
+    board.height = ROWS * CELL;
+    draw();
+  }
+
+  function drawCell(context, x, y, color, cell) {
+    const px = x * cell;
+    const py = y * cell;
+    context.fillStyle = color;
+    context.fillRect(px, py, cell, cell);
+    // 高光
+    context.fillStyle = "rgba(255,255,255,0.22)";
+    context.fillRect(px, py, cell, cell * 0.18);
+    context.fillStyle = "rgba(0,0,0,0.22)";
+    context.fillRect(px, py + cell * 0.82, cell, cell * 0.18);
+    // 边框
+    context.strokeStyle = "rgba(0,0,0,0.35)";
+    context.lineWidth = 1;
+    context.strokeRect(px + 0.5, py + 0.5, cell - 1, cell - 1);
+  }
+
+  function draw() {
+    if (!grid) return;
+    ctx.clearRect(0, 0, board.width, board.height);
+    // 网格背景
+    ctx.strokeStyle = "rgba(255,255,255,0.04)";
+    ctx.lineWidth = 1;
+    for (let x = 1; x < COLS; x++) {
+      ctx.beginPath();
+      ctx.moveTo(x * CELL + 0.5, 0);
+      ctx.lineTo(x * CELL + 0.5, board.height);
+      ctx.stroke();
+    }
+    for (let y = 1; y < ROWS; y++) {
+      ctx.beginPath();
+      ctx.moveTo(0, y * CELL + 0.5);
+      ctx.lineTo(board.width, y * CELL + 0.5);
+      ctx.stroke();
+    }
+    // 已落定方块
+    for (let y = 0; y < ROWS; y++) {
+      for (let x = 0; x < COLS; x++) {
+        if (grid[y][x]) drawCell(ctx, x, y, SHAPES[grid[y][x]].color, CELL);
+      }
+    }
+    if (state === "playing" || state === "paused") {
+      // 幽灵方块
+      const ghostY = ghostDropY();
+      const m = current.matrix;
+      ctx.globalAlpha = 0.22;
+      for (let y = 0; y < m.length; y++)
+        for (let x = 0; x < m.length; x++)
+          if (m[y][x] && ghostY + y >= 0)
+            drawCell(ctx, current.x + x, ghostY + y, SHAPES[current.type].color, CELL);
+      ctx.globalAlpha = 1;
+      // 当前方块
+      for (let y = 0; y < m.length; y++)
+        for (let x = 0; x < m.length; x++)
+          if (m[y][x] && current.y + y >= 0)
+            drawCell(ctx, current.x + x, current.y + y, SHAPES[current.type].color, CELL);
+    }
+  }
+
+  function ghostDropY() {
+    let gy = current.y;
+    while (!collides({ x: current.x, y: gy + 1, matrix: current.matrix }, 0, 0)) {
+      gy++;
+    }
+    return gy;
+  }
+
+  function drawNext() {
+    nctx.clearRect(0, 0, nextCanvas.width, nextCanvas.height);
+    if (!nextPiece) return;
+    const m = nextPiece.matrix;
+    const cell = 24;
+    // 计算方块实际包围盒以居中
+    let minX = 99, maxX = -1, minY = 99, maxY = -1;
+    for (let y = 0; y < m.length; y++)
+      for (let x = 0; x < m.length; x++)
+        if (m[y][x]) {
+          minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+          minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+        }
+    const w = (maxX - minX + 1) * cell;
+    const h = (maxY - minY + 1) * cell;
+    const offX = (nextCanvas.width - w) / 2 - minX * cell;
+    const offY = (nextCanvas.height - h) / 2 - minY * cell;
+    for (let y = 0; y < m.length; y++)
+      for (let x = 0; x < m.length; x++)
+        if (m[y][x]) {
+          const px = (offX + x * cell) / cell;
+          const py = (offY + y * cell) / cell;
+          drawCell(nctx, px, py, SHAPES[nextPiece.type].color, cell);
+        }
+  }
+
+  // ---- 覆盖层 ----
+  function showOverlay(title, sub, btnText) {
+    overlayTitle.textContent = title;
+    overlaySub.textContent = sub;
+    startBtn.textContent = btnText || "开始游戏";
+    overlay.classList.remove("hidden");
+  }
+  function hideOverlay() {
+    overlay.classList.add("hidden");
+  }
+
+  // ---- 输入 ----
+  startBtn.addEventListener("click", () => {
+    if (state === "paused") togglePause();
+    else startGame();
+  });
+
+  document.addEventListener("keydown", (e) => {
+    switch (e.key) {
+      case "ArrowLeft": e.preventDefault(); move(-1); break;
+      case "ArrowRight": e.preventDefault(); move(1); break;
+      case "ArrowDown": e.preventDefault(); softDrop(); break;
+      case "ArrowUp": case "x": case "X": e.preventDefault(); rotate(); break;
+      case " ": e.preventDefault();
+        if (state === "idle" || state === "over") startGame();
+        else hardDrop();
+        break;
+      case "p": case "P": togglePause(); break;
+      case "r": case "R": startGame(); break;
+    }
+  });
+
+  // 触控
+  document.getElementById("touch").addEventListener("click", (e) => {
+    const act = e.target.getAttribute("data-act");
+    if (!act) return;
+    switch (act) {
+      case "left": move(-1); break;
+      case "right": move(1); break;
+      case "down": softDrop(); break;
+      case "rotate": rotate(); break;
+      case "drop":
+        if (state === "idle" || state === "over") startGame();
+        else hardDrop();
+        break;
+      case "pause": togglePause(); break;
+    }
+  });
+
+  window.addEventListener("resize", resize);
+
+  // ---- 初始化 ----
+  resize();
+  showOverlay("俄罗斯方块", "按开始或空格键开始游戏", "开始游戏");
+})();
+</script>
+</body>
+</html>
